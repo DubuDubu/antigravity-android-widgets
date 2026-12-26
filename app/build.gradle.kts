@@ -13,8 +13,8 @@ android {
         applicationId = "com.antigravity.widgets"
         minSdk = 31 // Android 12+ (Material You dynamic color, RemoteCollectionItems, Glance parity)
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0.0-beta"
+        versionCode = 2
+        versionName = "1.1.0-beta"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

@@ -156,8 +156,10 @@ private fun RenderGlanceNode(
 ) {
     when (node) {
         is WidgetNode.Column -> {
+            val effectivePadding = if (node.fillMaxSize && node.paddingDp in 1..14) 14 else node.paddingDp
+            val effectiveRadius = if (node.fillMaxSize) 24 else node.cornerRadiusDp
             var m = modifier
-                .applyBoxStyling(node.background, node.cornerRadiusDp, node.paddingDp, themeMode)
+                .applyBoxStyling(node.background, effectiveRadius, effectivePadding, themeMode)
             if (node.fillMaxSize) m = m.fillMaxSize()
             else if (node.fillMaxWidth) m = m.fillMaxWidth()
 
@@ -221,7 +223,7 @@ private fun RenderGlanceNode(
             } else {
                 LazyColumn(modifier = modifier.fillMaxWidth()) {
                     items(node.items) { item ->
-                        Column(modifier = GlanceModifier.fillMaxWidth().padding(bottom = node.spacingDp.dp)) {
+                        Column(modifier = GlanceModifier.fillMaxWidth().padding(bottom = node.spacingDp.coerceAtLeast(5).dp)) {
                             RenderGlanceNode(item, widgetId, themeMode)
                         }
                     }
@@ -231,12 +233,12 @@ private fun RenderGlanceNode(
 
         is WidgetNode.Text -> {
             val fontSize = when (node.style) {
-                TextStyleToken.DISPLAY -> 24.sp
-                TextStyleToken.TITLE -> 18.sp
+                TextStyleToken.DISPLAY -> 28.sp
+                TextStyleToken.TITLE -> 19.sp
                 TextStyleToken.HEADLINE -> 15.sp
                 TextStyleToken.BODY -> 13.sp
-                TextStyleToken.CAPTION -> 11.sp
-                TextStyleToken.MONO -> 12.sp
+                TextStyleToken.CAPTION -> 11.5.sp
+                TextStyleToken.MONO -> 11.5.sp
             }
             Text(
                 text = node.text,
@@ -245,7 +247,7 @@ private fun RenderGlanceNode(
                 style = TextStyle(
                     color = resolveColor(node.color, themeMode),
                     fontSize = fontSize,
-                    fontWeight = if (node.bold) FontWeight.Bold else FontWeight.Normal,
+                    fontWeight = if (node.bold || node.style == TextStyleToken.DISPLAY) FontWeight.Bold else FontWeight.Medium,
                     fontFamily = if (node.style == TextStyleToken.MONO) FontFamily.Monospace else FontFamily.SansSerif
                 )
             )
@@ -256,7 +258,7 @@ private fun RenderGlanceNode(
                 provider = ImageProvider(WidgetIconRegistry.resolve(node.name)),
                 contentDescription = node.contentDescription.ifBlank { node.name },
                 colorFilter = ColorFilter.tint(resolveColor(node.tint, themeMode)),
-                modifier = modifier.size(node.sizeDp.coerceAtLeast(12).dp)
+                modifier = modifier.size(node.sizeDp.coerceAtLeast(14).dp)
             )
         }
 
@@ -264,8 +266,8 @@ private fun RenderGlanceNode(
             Box(
                 modifier = modifier
                     .background(resolveColor(node.background, themeMode))
-                    .cornerRadius(8.dp)
-                    .padding(horizontal = 6.dp, vertical = 2.dp),
+                    .cornerRadius(999.dp)
+                    .padding(horizontal = 8.dp, vertical = 3.dp),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
@@ -283,7 +285,7 @@ private fun RenderGlanceNode(
         is WidgetNode.ProgressBar -> {
             LinearProgressIndicator(
                 progress = node.progress.coerceIn(0f, 1f),
-                modifier = modifier.fillMaxWidth().height(6.dp),
+                modifier = modifier.fillMaxWidth().height(7.dp).cornerRadius(999.dp),
                 color = resolveColor(node.color, themeMode),
                 backgroundColor = resolveColor(node.trackColor, themeMode)
             )
@@ -315,17 +317,37 @@ private fun RenderGlanceNode(
                 ButtonStyle.SECONDARY -> ColorToken.ON_SECONDARY_CONTAINER
                 ButtonStyle.GHOST -> ColorToken.ON_SURFACE
             }
-            Button(
-                text = node.label,
-                onClick = actionRunCallback<ExecuteWidgetActionCallback>(params),
-                colors = ButtonDefaults.buttonColors(
-                    backgroundColor = resolveColor(bgToken, themeMode),
-                    contentColor = resolveColor(fgToken, themeMode)
-                ),
+            Box(
                 modifier = modifier
                     .height(enforcedHeight.dp)
-                    .semantics { contentDescription = node.label }
-            )
+                    .cornerRadius(12.dp)
+                    .background(resolveColor(bgToken, themeMode))
+                    .clickable(actionRunCallback<ExecuteWidgetActionCallback>(params))
+                    .padding(horizontal = 12.dp)
+                    .semantics { contentDescription = node.label },
+                contentAlignment = Alignment.Center
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (!node.icon.isNullOrBlank()) {
+                        Image(
+                            provider = ImageProvider(WidgetIconRegistry.resolve(node.icon)),
+                            contentDescription = null,
+                            colorFilter = ColorFilter.tint(resolveColor(fgToken, themeMode)),
+                            modifier = GlanceModifier.size(13.dp)
+                        )
+                        Spacer(modifier = GlanceModifier.width(5.dp))
+                    }
+                    Text(
+                        text = node.label,
+                        maxLines = 1,
+                        style = TextStyle(
+                            color = resolveColor(fgToken, themeMode),
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    )
+                }
+            }
         }
 
         is WidgetNode.Checkbox -> {
@@ -340,9 +362,12 @@ private fun RenderGlanceNode(
                 text = node.label,
                 modifier = modifier
                     .fillMaxWidth()
-                    .height(WidgetPolicyEngine.MIN_TOUCH_TARGET_DP.dp),
+                    .height(34.dp),
                 style = TextStyle(
-                    color = resolveColor(ColorToken.ON_SURFACE, themeMode),
+                    color = resolveColor(
+                        if (node.checked) ColorToken.ON_SURFACE_MUTED else ColorToken.ON_SURFACE,
+                        themeMode
+                    ),
                     fontSize = 12.sp
                 )
             )
@@ -353,8 +378,8 @@ private fun RenderGlanceNode(
                 modifier = modifier
                     .fillMaxWidth()
                     .background(resolveColor(ColorToken.SURFACE_VARIANT, themeMode))
-                    .cornerRadius(10.dp)
-                    .padding(2.dp),
+                    .cornerRadius(12.dp)
+                    .padding(3.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 node.tabs.forEach { tab ->
@@ -368,7 +393,7 @@ private fun RenderGlanceNode(
                         modifier = GlanceModifier
                             .defaultWeight()
                             .height(WidgetPolicyEngine.MIN_TOUCH_TARGET_DP.dp)
-                            .cornerRadius(8.dp)
+                            .cornerRadius(9.dp)
                             .background(
                                 if (isSelected) resolveColor(ColorToken.PRIMARY, themeMode)
                                 else resolveColor(ColorToken.TRANSPARENT, themeMode)
@@ -382,11 +407,11 @@ private fun RenderGlanceNode(
                             maxLines = 1,
                             style = TextStyle(
                                 color = resolveColor(
-                                    if (isSelected) ColorToken.ON_PRIMARY else ColorToken.ON_SURFACE,
+                                    if (isSelected) ColorToken.ON_PRIMARY else ColorToken.ON_SURFACE_MUTED,
                                     themeMode
                                 ),
-                                fontSize = 11.sp,
-                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal
+                                fontSize = 11.5.sp,
+                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
                             )
                         )
                     }
@@ -404,10 +429,10 @@ private fun RenderGlanceNode(
             Row(
                 modifier = modifier
                     .fillMaxWidth()
-                    .height(36.dp)
+                    .height(38.dp)
                     .background(resolveColor(ColorToken.SURFACE_VARIANT, themeMode))
-                    .cornerRadius(10.dp)
-                    .padding(horizontal = 10.dp)
+                    .cornerRadius(19.dp)
+                    .padding(start = 12.dp, end = 6.dp)
                     .clickable(actionRunCallback<OpenTextInputActionCallback>(params))
                     .semantics { contentDescription = node.placeholder },
                 verticalAlignment = Alignment.CenterVertically
@@ -418,16 +443,24 @@ private fun RenderGlanceNode(
                     maxLines = 1,
                     style = TextStyle(
                         color = resolveColor(ColorToken.ON_SURFACE_MUTED, themeMode),
-                        fontSize = 11.sp
+                        fontSize = 11.5.sp
                     )
                 )
                 Spacer(modifier = GlanceModifier.width(6.dp))
-                Image(
-                    provider = ImageProvider(WidgetIconRegistry.resolve("send")),
-                    contentDescription = node.submitLabel,
-                    colorFilter = ColorFilter.tint(resolveColor(ColorToken.PRIMARY, themeMode)),
-                    modifier = GlanceModifier.size(16.dp)
-                )
+                Box(
+                    modifier = GlanceModifier
+                        .size(26.dp)
+                        .cornerRadius(13.dp)
+                        .background(resolveColor(ColorToken.PRIMARY, themeMode)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Image(
+                        provider = ImageProvider(WidgetIconRegistry.resolve("send")),
+                        contentDescription = node.submitLabel,
+                        colorFilter = ColorFilter.tint(resolveColor(ColorToken.ON_PRIMARY, themeMode)),
+                        modifier = GlanceModifier.size(13.dp)
+                    )
+                }
             }
         }
 

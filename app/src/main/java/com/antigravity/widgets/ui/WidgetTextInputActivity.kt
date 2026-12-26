@@ -4,12 +4,15 @@ import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
@@ -31,13 +34,9 @@ import com.antigravity.widgets.AntigravityWidgetsApplication
 import com.antigravity.widgets.glance.DynamicGlanceAppWidget
 import com.antigravity.widgets.model.WidgetSize
 import com.antigravity.widgets.security.WidgetPolicyEngine
+import com.antigravity.widgets.ui.theme.AntigravityTheme
 import kotlinx.coroutines.launch
 
-/**
- * Translucent bottom-sheet Activity allowing users to type up to 500 characters directly
- * from a Home Screen widget (bypassing Android RemoteViews' lack of native EditText)
- * OR share text from any Android app via Android's Sharesheet ("Send to Antigravity Widget").
- */
 class WidgetTextInputActivity : ComponentActivity() {
 
     companion object {
@@ -62,22 +61,28 @@ class WidgetTextInputActivity : ComponentActivity() {
         val submitLabel = intent.getStringExtra(EXTRA_SUBMIT_LABEL) ?: "Send"
 
         setContent {
-            MaterialTheme {
+            AntigravityTheme {
                 var inputText by remember { mutableStateOf(sharedText) }
                 var errorMsg by remember { mutableStateOf<String?>(null) }
 
                 Box(
-                    modifier = Modifier.fillMaxSize().padding(16.dp),
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .navigationBarsPadding()
+                        .imePadding()
+                        .padding(16.dp),
                     contentAlignment = Alignment.BottomCenter
                 ) {
                     Surface(
-                        shape = RoundedCornerShape(20.dp),
-                        tonalElevation = 6.dp,
+                        shape = RoundedCornerShape(24.dp),
+                        color = MaterialTheme.colorScheme.surface,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                        shadowElevation = 16.dp,
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(
-                            modifier = Modifier.padding(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                            modifier = Modifier.padding(18.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
                             Text(
                                 text = "Send to Widget",
@@ -94,6 +99,7 @@ class WidgetTextInputActivity : ComponentActivity() {
                                     Text("${inputText.length} / ${WidgetPolicyEngine.MAX_TEXT_INPUT_CHARS}")
                                 },
                                 isError = errorMsg != null,
+                                shape = RoundedCornerShape(14.dp),
                                 maxLines = 4,
                                 modifier = Modifier.fillMaxWidth()
                             )
@@ -119,7 +125,8 @@ class WidgetTextInputActivity : ComponentActivity() {
                                         } else {
                                             submitToWidget(widgetId, actionId, inputText.trim())
                                         }
-                                    }
+                                    },
+                                    shape = RoundedCornerShape(12.dp)
                                 ) {
                                     Text(submitLabel)
                                 }
