@@ -49,7 +49,7 @@ class AntigravityWidgetsApplication : Application() {
             consumeAiQuota = { repository.consumeAiQuota() }
         )
         coordinator = WidgetExecutionCoordinator(jsEngine, hostBridge)
-        generator = WidgetGenerator()
+        generator = WidgetGenerator(apiKeyProvider = { repository.getGeminiApiKey() })
 
         appScope.launch {
             repository.seedDefaultsIfEmpty()

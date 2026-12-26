@@ -147,8 +147,9 @@ fun WidgetStudioScreen(app: AntigravityWidgetsApplication) {
     var selectedSize by remember { mutableStateOf(WidgetSize.MEDIUM) }
     var selectedTheme by remember { mutableStateOf(WidgetThemeMode.DYNAMIC) }
     var selectedWallpaper by remember { mutableStateOf(WallpaperPreset.AURORA) }
-    var composerMode by remember { mutableStateOf(ComposerMode.REVISE) }
+    var composerMode by remember { mutableStateOf(ComposerMode.CREATE) }
     var promptText by remember { mutableStateOf("") }
+    var hasGeminiKey by remember { mutableStateOf(false) }
 
     var previewNode by remember { mutableStateOf<WidgetNode?>(null) }
     var currentApproval by remember { mutableStateOf<WidgetApprovalState?>(null) }
@@ -207,6 +208,7 @@ fun WidgetStudioScreen(app: AntigravityWidgetsApplication) {
     LaunchedEffect(Unit) {
         app.repository.seedDefaultsIfEmpty()
         app.repository.recordAppOpened()
+        hasGeminiKey = !app.repository.getGeminiApiKey().isNullOrBlank()
     }
 
     LaunchedEffect(selectedBundle?.manifest?.id, selectedBundle?.manifest?.version, selectedSize, selectedTheme) {
@@ -240,9 +242,13 @@ fun WidgetStudioScreen(app: AntigravityWidgetsApplication) {
                             runCatching {
                                 val target = if (composerMode == ComposerMode.REVISE) selectedBundle else null
                                 val out = app.generator.generateFromPrompt(trimmed, target)
+                                val isNewWidget = out.bundle.manifest.id != selectedBundle?.manifest?.id
                                 app.repository.saveBundle(out.bundle)
                                 selectedWidgetId = out.bundle.manifest.id
                                 selectedTheme = out.bundle.manifest.themeMode
+                                if (isNewWidget && WidgetSize.LARGE in out.bundle.manifest.supportedSizes) {
+                                    selectedSize = WidgetSize.LARGE
+                                }
                                 promptText = ""
                                 snackbarHostState.showSnackbar(out.summary)
                             }.onFailure {
@@ -474,9 +480,13 @@ fun WidgetStudioScreen(app: AntigravityWidgetsApplication) {
         }
     }
 
-    // Safety, Quota & Source Inspector Modal Bottom Sheet
+    // Safety, Quota, Gemini API & Source Inspector Modal Bottom Sheet
     if (showInspectorSheet && selectedBundle != null) {
         val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        var apiKeyDraft by remember { mutableStateOf("") }
+        LaunchedEffect(showInspectorSheet) {
+            apiKeyDraft = app.repository.getGeminiApiKey().orEmpty()
+        }
         ModalBottomSheet(
             onDismissRequest = { showInspectorSheet = false },
             sheetState = sheetState,
@@ -491,7 +501,51 @@ fun WidgetStudioScreen(app: AntigravityWidgetsApplication) {
                     .padding(bottom = 28.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                Text("Sandbox & Bundle Inspector", style = MaterialTheme.typography.titleMedium)
+                Text("AI Engine & Sandbox Inspector", style = MaterialTheme.typography.titleMedium)
+
+                // Optional Gemini API Key for live LLM arbitrary widget generation
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant
+                ) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text("Widget Generator Engine", style = MaterialTheme.typography.labelMedium)
+                            Text(
+                                if (hasGeminiKey) "Gemini 2.5 Flash" else "Built-in Local",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                        OutlinedTextField(
+                            value = apiKeyDraft,
+                            onValueChange = { apiKeyDraft = it },
+                            placeholder = { Text("Paste Gemini API Key (optional)") },
+                            singleLine = true,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                            Button(
+                                onClick = {
+                                    scope.launch {
+                                        app.repository.saveGeminiApiKey(apiKeyDraft)
+                                        hasGeminiKey = apiKeyDraft.trim().isNotEmpty()
+                                        snackbarHostState.showSnackbar(
+                                            if (hasGeminiKey) "Gemini API Key saved locally."
+                                            else "Switched to Built-in Local synthesizer."
+                                        )
+                                    }
+                                },
+                                shape = RoundedCornerShape(10.dp)
+                            ) { Text("Save Key") }
+                        }
+                    }
+                }
 
                 // Quota + State meters
                 Surface(
@@ -991,10 +1045,10 @@ private fun FloatingPromptComposer(
     onSubmit: () -> Unit
 ) {
     val quickPrompts = listOf(
-        Triple("Dark mode", "Switch to dark mode", ComposerMode.REVISE),
-        Triple("Coffee tracker", "Make a coffee counter widget", ComposerMode.CREATE),
-        Triple("Rename", "Rename to Daily Focus", ComposerMode.REVISE),
-        Triple("Sure? button", "Change Reset to Sure?", ComposerMode.REVISE)
+        Triple("습관 트래커", "운동, 독서, 물 마시기, 명상 습관트래커 만들어줘", ComposerMode.CREATE),
+        Triple("오늘 할 일", "오늘 할 일 투두 위젯 만들어줘", ComposerMode.CREATE),
+        Triple("집중 뽀모도로", "뽀모도로 집중 타이머 만들어줘", ComposerMode.CREATE),
+        Triple("다크모드", "다크모드로 바꿔줘", ComposerMode.REVISE)
     )
 
     Surface(
@@ -1114,6 +1168,11 @@ private fun FloatingPromptComposer(
 }
 
 private fun guessIconForBundle(id: String): String = when {
+    id.contains("habit") -> "check"
+    id.contains("todo") -> "check"
+    id.contains("pomodoro") -> "clock"
+    id.contains("reading") -> "sparkles"
+    id.contains("note") -> "send"
     id.contains("meeting") -> "calendar"
     id.contains("launch") -> "rocket"
     id.contains("order") -> "shopping"
@@ -1124,6 +1183,11 @@ private fun guessIconForBundle(id: String): String = when {
 }
 
 private fun guessAccentForBundle(id: String): Color = when {
+    id.contains("habit") -> Color(0xFF22C55E)
+    id.contains("todo") -> Color(0xFF38BDF8)
+    id.contains("pomodoro") -> Color(0xFFF43F5E)
+    id.contains("reading") -> Color(0xFFA855F7)
+    id.contains("note") -> Color(0xFFFACC15)
     id.contains("meeting") -> Color(0xFF3B82F6)
     id.contains("launch") -> Color(0xFF8B5CF6)
     id.contains("order") -> Color(0xFF10B981)

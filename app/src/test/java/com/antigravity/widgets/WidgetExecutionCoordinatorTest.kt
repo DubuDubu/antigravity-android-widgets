@@ -266,4 +266,50 @@ class WidgetExecutionCoordinatorTest {
         val rendered2 = coordinator.execute(bundle = revised.bundle, size = WidgetSize.MEDIUM)
         assertTrue(collectTexts(rendered2.root).any { it == "Sure?" })
     }
+
+    @Test
+    fun `korean habit tracker prompt creates rich habit tracker with checkboxes streak and inline add`() = runTest {
+        val generator = WidgetGenerator()
+        val coordinator = buildCoordinator()
+
+        // Even when an existing widget is passed, "습관트래커 만들어줘" auto-detects new widget intent
+        val existingMeeting = WidgetTemplates.meetingPrep()
+        val created = generator.generateFromPrompt("운동, 독서, 영단어 습관트래커 만들어줘", existingMeeting)
+        assertTrue(created.bundle.manifest.id.startsWith("habit-tracker-"))
+        assertEquals("습관 트래커", created.bundle.manifest.name)
+
+        // Render Large: contains extracted habits, 7-day strip, streak badge, and inline input trigger
+        val initial = coordinator.execute(bundle = created.bundle, size = WidgetSize.LARGE)
+        val texts = collectTexts(initial.root)
+        assertTrue(texts.contains("운동:false"))
+        assertTrue(texts.contains("독서:false"))
+        assertTrue(texts.contains("영단어:false"))
+        assertTrue(texts.any { it.contains("6일 연속") })
+        assertTrue(texts.any { it.contains("새 습관 추가") })
+
+        // Toggle all 3 habits -> streak increments from 6일 연속 to 7일 연속
+        var state = initial.updatedState ?: JsonObject(emptyMap())
+        var lastResult = initial
+        for (habit in listOf("운동", "독서", "영단어")) {
+            lastResult = coordinator.execute(
+                bundle = created.bundle,
+                size = WidgetSize.LARGE,
+                state = state,
+                actionId = "toggle_habit",
+                actionPayload = habit
+            )
+            state = lastResult.updatedState!!
+        }
+        assertTrue(collectTexts(lastResult.root).any { it.contains("7일 연속") })
+
+        // Add a new habit via 500-char text input action
+        val added = coordinator.execute(
+            bundle = created.bundle,
+            size = WidgetSize.LARGE,
+            state = state,
+            actionId = "add_habit",
+            actionPayload = "스트레칭 10분"
+        )
+        assertTrue(collectTexts(added.root).contains("스트레칭 10분:false"))
+    }
 }

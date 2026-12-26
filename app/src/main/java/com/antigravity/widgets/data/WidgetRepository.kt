@@ -51,6 +51,7 @@ class WidgetRepository(
         val CACHED_ASTS = stringPreferencesKey("cached_asts_json")
         val QUOTA = stringPreferencesKey("daily_quota_json")
         val LAST_APP_OPEN_MS = longPreferencesKey("last_app_open_ms")
+        val GEMINI_API_KEY = stringPreferencesKey("gemini_api_key")
     }
 
     val bundlesFlow: Flow<List<WidgetBundle>> = dataStore.data.map { prefs ->
@@ -238,6 +239,18 @@ class WidgetRepository(
             }
         }
         return allowed
+    }
+
+    suspend fun saveGeminiApiKey(apiKey: String) {
+        dataStore.edit { prefs ->
+            val trimmed = apiKey.trim()
+            if (trimmed.isEmpty()) prefs.remove(Keys.GEMINI_API_KEY)
+            else prefs[Keys.GEMINI_API_KEY] = trimmed
+        }
+    }
+
+    suspend fun getGeminiApiKey(): String? {
+        return dataStore.data.first()[Keys.GEMINI_API_KEY]?.takeIf { it.isNotBlank() }
     }
 
     private fun parseQuota(raw: String?): DailyQuotaSnapshot {

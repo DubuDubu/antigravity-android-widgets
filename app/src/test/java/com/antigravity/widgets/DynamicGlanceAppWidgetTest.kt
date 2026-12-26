@@ -122,4 +122,34 @@ class DynamicGlanceAppWidgetTest {
         onNode(hasText("Broken Widget")).assertExists()
         onNode(hasText("Fix with Antigravity")).assertExists()
     }
+
+    @Test
+    fun `renders generated Korean Habit Tracker checkboxes streak and add-habit trigger in Jetpack Glance`() = runGlanceAppWidgetUnitTest {
+        val generated = runBlocking {
+            com.antigravity.widgets.data.WidgetGenerator().generateFromPrompt("습관트래커 만들어줘")
+        }
+        val rendered = runBlocking {
+            coordinator.execute(
+                bundle = generated.bundle,
+                size = WidgetSize.LARGE,
+                actionId = "toggle_habit",
+                actionPayload = "운동 30분"
+            )
+        }
+
+        setAppWidgetSize(DpSize(320.dp, 330.dp))
+        provideComposable {
+            DynamicWidgetGlanceRoot(
+                root = rendered.root,
+                widgetId = generated.bundle.manifest.id,
+                themeMode = WidgetThemeMode.DARK
+            )
+        }
+
+        onNode(hasText("습관 트래커")).assertExists()
+        onNode(hasText("6일 연속")).assertExists()
+        onNode(hasText("운동 30분")).assert(isChecked())
+        onNode(hasText("독서 20분")).assert(isNotChecked())
+        onNode(hasContentDescription("+ 새 습관 추가...")).assertExists()
+    }
 }
