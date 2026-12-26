@@ -52,6 +52,11 @@ class WidgetRepository(
         val QUOTA = stringPreferencesKey("daily_quota_json")
         val LAST_APP_OPEN_MS = longPreferencesKey("last_app_open_ms")
         val GEMINI_API_KEY = stringPreferencesKey("gemini_api_key")
+        val TEMPLATE_CATALOG_VERSION = longPreferencesKey("template_catalog_version")
+    }
+
+    companion object {
+        private const val CURRENT_CATALOG_VERSION = 2L
     }
 
     val bundlesFlow: Flow<List<WidgetBundle>> = dataStore.data.map { prefs ->
@@ -63,20 +68,26 @@ class WidgetRepository(
     }
 
     suspend fun seedDefaultsIfEmpty() {
-        val existing = getAllBundles()
-        if (existing.isEmpty()) {
+        val prefs = dataStore.data.first()
+        val existingMap = decodeMap<WidgetBundle>(prefs[Keys.BUNDLES]).toMutableMap()
+        val storedVersion = prefs[Keys.TEMPLATE_CATALOG_VERSION] ?: 0L
+        if (existingMap.isEmpty() || storedVersion < CURRENT_CATALOG_VERSION) {
             val now = clockMs()
-            val seeded = WidgetTemplates.all().mapIndexed { idx, bundle ->
-                bundle.copy(
+            val defaults = WidgetTemplates.all()
+            defaults.forEachIndexed { idx, bundle ->
+                existingMap[bundle.manifest.id] = bundle.copy(
                     manifest = bundle.manifest.copy(
                         createdAtEpochMs = now - (idx * 1000L),
                         updatedAtEpochMs = now - (idx * 1000L)
                     )
                 )
             }
-            dataStore.edit { prefs ->
-                prefs[Keys.BUNDLES] = json.encodeToString(seeded.associateBy { it.manifest.id })
-                prefs[Keys.LAST_APP_OPEN_MS] = now
+            dataStore.edit { editPrefs ->
+                editPrefs[Keys.BUNDLES] = json.encodeToString(existingMap)
+                editPrefs[Keys.TEMPLATE_CATALOG_VERSION] = CURRENT_CATALOG_VERSION
+                editPrefs[Keys.LAST_APP_OPEN_MS] = now
+                // Clear stale cached ASTs from v1 so Home Screen widgets pick up new v2 designs immediately
+                editPrefs.remove(Keys.CACHED_ASTS)
             }
         }
     }

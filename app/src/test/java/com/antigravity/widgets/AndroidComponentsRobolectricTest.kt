@@ -72,7 +72,7 @@ class AndroidComponentsRobolectricTest {
         val repo = WidgetRepository(ds, todayIso = { "2026-12-26" })
 
         repo.seedDefaultsIfEmpty()
-        assertEquals(6, repo.getAllBundles().size)
+        assertEquals(8, repo.getAllBundles().size)
 
         repo.bindInstance(appWidgetId = 42, widgetId = "water-tracker")
         assertEquals("water-tracker", repo.getBoundWidgetId(42))

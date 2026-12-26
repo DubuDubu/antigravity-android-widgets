@@ -6,8 +6,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.glance.Button
-import androidx.glance.ButtonDefaults
 import androidx.glance.ColorFilter
 import androidx.glance.GlanceId
 import androidx.glance.GlanceModifier
@@ -52,6 +50,7 @@ import androidx.glance.unit.ColorProvider
 import com.antigravity.widgets.AntigravityWidgetsApplication
 import com.antigravity.widgets.model.ButtonStyle
 import com.antigravity.widgets.model.ColorToken
+import com.antigravity.widgets.model.FontFamilyToken
 import com.antigravity.widgets.model.HorizontalAlign
 import com.antigravity.widgets.model.TextStyleToken
 import com.antigravity.widgets.model.VerticalAlign
@@ -62,8 +61,9 @@ import com.antigravity.widgets.runtime.WidgetExecutionCoordinator
 import com.antigravity.widgets.security.WidgetPolicyEngine
 
 /**
- * Dynamic Jetpack Glance AppWidget capable of rendering any AI-generated [WidgetNode] AST
- * natively onto the Android Home Screen (RemoteViews).
+ * Dynamic Jetpack Glance AppWidget capable of rendering bespoke editorial [WidgetNode] ASTs
+ * onto the Android Home Screen, including Hex palettes, Serif typography, and high-DPI Bitmap
+ * RingGauge, DotMatrix, and PieChart graphics.
  */
 class DynamicGlanceAppWidget : GlanceAppWidget() {
 
@@ -83,7 +83,7 @@ class DynamicGlanceAppWidget : GlanceAppWidget() {
             GlanceAppWidgetManager(context).getAppWidgetId(id)
         }.getOrDefault(-1)
 
-        var resolvedWidgetId = "water-tracker"
+        var resolvedWidgetId = "launch-countdown"
         var resolvedTheme = WidgetThemeMode.DYNAMIC
         var rootNode: WidgetNode = WidgetExecutionCoordinator.buildFixWithAntigravityCard(
             widgetId = resolvedWidgetId,
@@ -103,7 +103,7 @@ class DynamicGlanceAppWidget : GlanceAppWidget() {
                     val cached = repo.getCachedAst(boundId)
                     rootNode = cached ?: app.coordinator.execute(
                         bundle = bundle,
-                        size = WidgetSize.MEDIUM,
+                        size = WidgetSize.LARGE,
                         state = repo.getWidgetState(boundId),
                         settings = repo.getWidgetSettings(boundId),
                         approval = repo.getApproval(boundId),
@@ -125,16 +125,12 @@ class DynamicGlanceAppWidget : GlanceAppWidget() {
     }
 }
 
-/**
- * Pure Composable Glance entrypoint (directly testable via `runGlanceAppWidgetUnitTest`).
- */
 @Composable
 fun DynamicWidgetGlanceRoot(
     root: WidgetNode,
     widgetId: String,
     themeMode: WidgetThemeMode = WidgetThemeMode.DYNAMIC
 ) {
-    // Observe responsive LocalSize so Glance tracks size buckets accurately
     @Suppress("UNUSED_VARIABLE")
     val currentSize = LocalSize.current
 
@@ -156,10 +152,15 @@ private fun RenderGlanceNode(
 ) {
     when (node) {
         is WidgetNode.Column -> {
-            val effectivePadding = if (node.fillMaxSize && node.paddingDp in 1..14) 14 else node.paddingDp
+            val effectivePadding = if (node.fillMaxSize && node.paddingDp in 1..14) 15 else node.paddingDp
             val effectiveRadius = if (node.fillMaxSize) 24 else node.cornerRadiusDp
-            var m = modifier
-                .applyBoxStyling(node.background, effectiveRadius, effectivePadding, themeMode)
+            var m = modifier.applyBoxStyling(
+                background = node.background,
+                bgHex = node.bgHex ?: node.gradientHex.firstOrNull(),
+                cornerRadiusDp = effectiveRadius,
+                paddingDp = effectivePadding,
+                themeMode = themeMode
+            )
             if (node.fillMaxSize) m = m.fillMaxSize()
             else if (node.fillMaxWidth) m = m.fillMaxWidth()
 
@@ -177,8 +178,13 @@ private fun RenderGlanceNode(
         }
 
         is WidgetNode.Row -> {
-            var m = modifier
-                .applyBoxStyling(node.background, node.cornerRadiusDp, node.paddingDp, themeMode)
+            var m = modifier.applyBoxStyling(
+                background = node.background,
+                bgHex = node.bgHex,
+                cornerRadiusDp = node.cornerRadiusDp,
+                paddingDp = node.paddingDp,
+                themeMode = themeMode
+            )
             if (node.fillMaxWidth) m = m.fillMaxWidth()
 
             Row(
@@ -195,8 +201,13 @@ private fun RenderGlanceNode(
         }
 
         is WidgetNode.Box -> {
-            var m = modifier
-                .applyBoxStyling(node.background, node.cornerRadiusDp, node.paddingDp, themeMode)
+            var m = modifier.applyBoxStyling(
+                background = node.background,
+                bgHex = node.bgHex,
+                cornerRadiusDp = node.cornerRadiusDp,
+                paddingDp = node.paddingDp,
+                themeMode = themeMode
+            )
             if (node.fillMaxWidth) m = m.fillMaxWidth()
 
             Box(modifier = m) {
@@ -223,7 +234,7 @@ private fun RenderGlanceNode(
             } else {
                 LazyColumn(modifier = modifier.fillMaxWidth()) {
                     items(node.items) { item ->
-                        Column(modifier = GlanceModifier.fillMaxWidth().padding(bottom = node.spacingDp.coerceAtLeast(5).dp)) {
+                        Column(modifier = GlanceModifier.fillMaxWidth().padding(bottom = node.spacingDp.coerceAtLeast(4).dp)) {
                             RenderGlanceNode(item, widgetId, themeMode)
                         }
                     }
@@ -233,22 +244,27 @@ private fun RenderGlanceNode(
 
         is WidgetNode.Text -> {
             val fontSize = when (node.style) {
-                TextStyleToken.DISPLAY -> 28.sp
-                TextStyleToken.TITLE -> 19.sp
-                TextStyleToken.HEADLINE -> 15.sp
+                TextStyleToken.DISPLAY -> 30.sp
+                TextStyleToken.TITLE -> 21.sp
+                TextStyleToken.HEADLINE -> 15.5.sp
                 TextStyleToken.BODY -> 13.sp
-                TextStyleToken.CAPTION -> 11.5.sp
+                TextStyleToken.CAPTION -> 11.sp
                 TextStyleToken.MONO -> 11.5.sp
+            }
+            val fam = when {
+                node.fontFamily == FontFamilyToken.SERIF -> FontFamily.Serif
+                node.fontFamily == FontFamilyToken.MONO || node.style == TextStyleToken.MONO -> FontFamily.Monospace
+                else -> FontFamily.SansSerif
             }
             Text(
                 text = node.text,
                 modifier = modifier,
                 maxLines = node.maxLines,
                 style = TextStyle(
-                    color = resolveColor(node.color, themeMode),
+                    color = resolveHexOrToken(node.colorHex, node.color, themeMode),
                     fontSize = fontSize,
                     fontWeight = if (node.bold || node.style == TextStyleToken.DISPLAY) FontWeight.Bold else FontWeight.Medium,
-                    fontFamily = if (node.style == TextStyleToken.MONO) FontFamily.Monospace else FontFamily.SansSerif
+                    fontFamily = fam
                 )
             )
         }
@@ -257,7 +273,7 @@ private fun RenderGlanceNode(
             Image(
                 provider = ImageProvider(WidgetIconRegistry.resolve(node.name)),
                 contentDescription = node.contentDescription.ifBlank { node.name },
-                colorFilter = ColorFilter.tint(resolveColor(node.tint, themeMode)),
+                colorFilter = ColorFilter.tint(resolveHexOrToken(node.tintHex, node.tint, themeMode)),
                 modifier = modifier.size(node.sizeDp.coerceAtLeast(14).dp)
             )
         }
@@ -265,7 +281,7 @@ private fun RenderGlanceNode(
         is WidgetNode.Badge -> {
             Box(
                 modifier = modifier
-                    .background(resolveColor(node.background, themeMode))
+                    .background(resolveHexOrToken(node.bgHex, node.background, themeMode))
                     .cornerRadius(999.dp)
                     .padding(horizontal = 8.dp, vertical = 3.dp),
                 contentAlignment = Alignment.Center
@@ -274,7 +290,7 @@ private fun RenderGlanceNode(
                     text = node.text,
                     maxLines = 1,
                     style = TextStyle(
-                        color = resolveColor(node.textColor, themeMode),
+                        color = resolveHexOrToken(node.textHex, node.textColor, themeMode),
                         fontSize = 10.sp,
                         fontWeight = FontWeight.Bold
                     )
@@ -286,9 +302,96 @@ private fun RenderGlanceNode(
             LinearProgressIndicator(
                 progress = node.progress.coerceIn(0f, 1f),
                 modifier = modifier.fillMaxWidth().height(7.dp).cornerRadius(999.dp),
-                color = resolveColor(node.color, themeMode),
-                backgroundColor = resolveColor(node.trackColor, themeMode)
+                color = resolveHexOrToken(node.colorHex, node.color, themeMode),
+                backgroundColor = resolveHexOrToken(node.trackHex, node.trackColor, themeMode)
             )
+        }
+
+        is WidgetNode.RingGauge -> {
+            val bmp = WidgetGraphics.renderRingGaugeBitmap(node)
+            Column(modifier = modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+                if (bmp != null) {
+                    Image(
+                        provider = ImageProvider(bmp),
+                        contentDescription = "${node.centerText} ${node.subText}",
+                        modifier = GlanceModifier.size(node.sizeDp.dp)
+                    )
+                } else {
+                    Text(
+                        text = node.centerText,
+                        style = TextStyle(
+                            color = ColorProvider(WidgetGraphics.parseHexColor(node.textHex, Color(0xFF111827))),
+                            fontSize = 22.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    )
+                }
+                if (node.subText.isNotBlank()) {
+                    Text(
+                        text = node.subText,
+                        style = TextStyle(
+                            color = ColorProvider(WidgetGraphics.parseHexColor(node.textHex, Color(0xFF111827))),
+                            fontSize = 10.5.sp
+                        )
+                    )
+                }
+            }
+        }
+
+        is WidgetNode.DotMatrix -> {
+            val bmp = WidgetGraphics.renderDotMatrixBitmap(node)
+            if (bmp != null) {
+                Image(
+                    provider = ImageProvider(bmp),
+                    contentDescription = "Calendar dot matrix",
+                    modifier = modifier.fillMaxWidth().height((18 + node.rows.size * 22).dp)
+                )
+            } else {
+                Text(
+                    text = node.columnHeaders.joinToString(" "),
+                    style = TextStyle(
+                        color = ColorProvider(WidgetGraphics.parseHexColor(node.labelHex, Color.White)),
+                        fontSize = 10.sp
+                    )
+                )
+            }
+        }
+
+        is WidgetNode.PieChart -> {
+            val bmp = WidgetGraphics.renderPieChartBitmap(node)
+            if (bmp != null) {
+                Image(
+                    provider = ImageProvider(bmp),
+                    contentDescription = "Pie chart",
+                    modifier = modifier.size(node.sizeDp.dp)
+                )
+            }
+        }
+
+        is WidgetNode.MetricBar -> {
+            val txtCol = ColorProvider(WidgetGraphics.parseHexColor(node.textHex, Color(0xFF1D1344)))
+            Column(modifier = modifier.fillMaxWidth()) {
+                Row(modifier = GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = node.label,
+                        modifier = GlanceModifier.defaultWeight(),
+                        maxLines = 1,
+                        style = TextStyle(color = txtCol, fontSize = 11.sp)
+                    )
+                    Text(
+                        text = node.valueText,
+                        maxLines = 1,
+                        style = TextStyle(color = txtCol, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                    )
+                }
+                Spacer(modifier = GlanceModifier.height(3.dp))
+                LinearProgressIndicator(
+                    progress = node.progress.coerceIn(0f, 1f),
+                    modifier = GlanceModifier.fillMaxWidth().height(7.dp).cornerRadius(999.dp),
+                    color = ColorProvider(WidgetGraphics.parseHexColor(node.barHex, Color(0xFF6347D9))),
+                    backgroundColor = ColorProvider(WidgetGraphics.parseHexColor(node.trackHex, Color(0xFFC9B9FF)))
+                )
+            }
         }
 
         is WidgetNode.Button -> {
@@ -311,17 +414,21 @@ private fun RenderGlanceNode(
                 ButtonStyle.PRIMARY -> ColorToken.PRIMARY
                 ButtonStyle.SECONDARY -> ColorToken.SECONDARY_CONTAINER
                 ButtonStyle.GHOST -> ColorToken.SURFACE_VARIANT
+                ButtonStyle.OUTLINED -> ColorToken.SURFACE_VARIANT
             }
             val fgToken = when (node.style) {
                 ButtonStyle.PRIMARY -> ColorToken.ON_PRIMARY
                 ButtonStyle.SECONDARY -> ColorToken.ON_SECONDARY_CONTAINER
                 ButtonStyle.GHOST -> ColorToken.ON_SURFACE
+                ButtonStyle.OUTLINED -> ColorToken.ON_SURFACE
             }
+            val bg = resolveHexOrToken(node.bgHex, bgToken, themeMode)
+            val fg = resolveHexOrToken(node.fgHex, fgToken, themeMode)
             Box(
                 modifier = modifier
                     .height(enforcedHeight.dp)
-                    .cornerRadius(12.dp)
-                    .background(resolveColor(bgToken, themeMode))
+                    .cornerRadius(if (node.pill) 999.dp else 12.dp)
+                    .background(bg)
                     .clickable(actionRunCallback<ExecuteWidgetActionCallback>(params))
                     .padding(horizontal = 12.dp)
                     .semantics { contentDescription = node.label },
@@ -332,7 +439,7 @@ private fun RenderGlanceNode(
                         Image(
                             provider = ImageProvider(WidgetIconRegistry.resolve(node.icon)),
                             contentDescription = null,
-                            colorFilter = ColorFilter.tint(resolveColor(fgToken, themeMode)),
+                            colorFilter = ColorFilter.tint(fg),
                             modifier = GlanceModifier.size(13.dp)
                         )
                         Spacer(modifier = GlanceModifier.width(5.dp))
@@ -340,11 +447,7 @@ private fun RenderGlanceNode(
                     Text(
                         text = node.label,
                         maxLines = 1,
-                        style = TextStyle(
-                            color = resolveColor(fgToken, themeMode),
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold
-                        )
+                        style = TextStyle(color = fg, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                     )
                 }
             }
@@ -356,28 +459,39 @@ private fun RenderGlanceNode(
                 WidgetActionKeys.ACTION_ID to node.actionId,
                 WidgetActionKeys.PAYLOAD to node.payload
             )
-            CheckBox(
-                checked = node.checked,
-                onCheckedChange = actionRunCallback<ExecuteWidgetActionCallback>(params),
-                text = node.label,
-                modifier = modifier
-                    .fillMaxWidth()
-                    .height(34.dp),
-                style = TextStyle(
-                    color = resolveColor(
-                        if (node.checked) ColorToken.ON_SURFACE_MUTED else ColorToken.ON_SURFACE,
-                        themeMode
-                    ),
-                    fontSize = 12.sp
-                )
+            val textColor = resolveHexOrToken(
+                node.textHex,
+                if (node.checked) ColorToken.ON_SURFACE_MUTED else ColorToken.ON_SURFACE,
+                themeMode
             )
+            Row(
+                modifier = modifier.fillMaxWidth().height(34.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                CheckBox(
+                    checked = node.checked,
+                    onCheckedChange = actionRunCallback<ExecuteWidgetActionCallback>(params),
+                    text = node.label,
+                    modifier = GlanceModifier.defaultWeight(),
+                    style = TextStyle(color = textColor, fontSize = 12.sp)
+                )
+                if (node.trailingText.isNotBlank()) {
+                    Text(
+                        text = node.trailingText,
+                        maxLines = 1,
+                        style = TextStyle(color = textColor, fontSize = 10.5.sp)
+                    )
+                }
+            }
         }
 
         is WidgetNode.TabBar -> {
+            val track = resolveHexOrToken(node.trackHex, ColorToken.SURFACE_VARIANT, themeMode)
+            val active = resolveHexOrToken(node.activeHex, ColorToken.PRIMARY, themeMode)
             Row(
                 modifier = modifier
                     .fillMaxWidth()
-                    .background(resolveColor(ColorToken.SURFACE_VARIANT, themeMode))
+                    .background(track)
                     .cornerRadius(12.dp)
                     .padding(3.dp),
                 verticalAlignment = Alignment.CenterVertically
@@ -394,10 +508,7 @@ private fun RenderGlanceNode(
                             .defaultWeight()
                             .height(WidgetPolicyEngine.MIN_TOUCH_TARGET_DP.dp)
                             .cornerRadius(9.dp)
-                            .background(
-                                if (isSelected) resolveColor(ColorToken.PRIMARY, themeMode)
-                                else resolveColor(ColorToken.TRANSPARENT, themeMode)
-                            )
+                            .background(if (isSelected) active else ColorProvider(Color.Transparent))
                             .clickable(actionRunCallback<ExecuteWidgetActionCallback>(params))
                             .semantics { contentDescription = "Tab ${tab.label}" },
                         contentAlignment = Alignment.Center
@@ -406,10 +517,8 @@ private fun RenderGlanceNode(
                             text = tab.label,
                             maxLines = 1,
                             style = TextStyle(
-                                color = resolveColor(
-                                    if (isSelected) ColorToken.ON_PRIMARY else ColorToken.ON_SURFACE_MUTED,
-                                    themeMode
-                                ),
+                                color = if (isSelected) ColorProvider(Color.White)
+                                else resolveColor(ColorToken.ON_SURFACE_MUTED, themeMode),
                                 fontSize = 11.5.sp,
                                 fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
                             )
@@ -426,13 +535,16 @@ private fun RenderGlanceNode(
                 WidgetActionKeys.PLACEHOLDER to node.placeholder,
                 WidgetActionKeys.SUBMIT_LABEL to node.submitLabel
             )
+            val bg = resolveHexOrToken(node.bgHex, ColorToken.SURFACE_VARIANT, themeMode)
+            val fg = resolveHexOrToken(node.textHex, ColorToken.ON_SURFACE_MUTED, themeMode)
+            val accent = resolveHexOrToken(node.accentHex, ColorToken.PRIMARY, themeMode)
             Row(
                 modifier = modifier
                     .fillMaxWidth()
-                    .height(38.dp)
-                    .background(resolveColor(ColorToken.SURFACE_VARIANT, themeMode))
-                    .cornerRadius(19.dp)
-                    .padding(start = 12.dp, end = 6.dp)
+                    .height(36.dp)
+                    .background(bg)
+                    .cornerRadius(18.dp)
+                    .padding(start = 12.dp, end = 5.dp)
                     .clickable(actionRunCallback<OpenTextInputActionCallback>(params))
                     .semantics { contentDescription = node.placeholder },
                 verticalAlignment = Alignment.CenterVertically
@@ -441,23 +553,20 @@ private fun RenderGlanceNode(
                     text = node.placeholder,
                     modifier = GlanceModifier.defaultWeight(),
                     maxLines = 1,
-                    style = TextStyle(
-                        color = resolveColor(ColorToken.ON_SURFACE_MUTED, themeMode),
-                        fontSize = 11.5.sp
-                    )
+                    style = TextStyle(color = fg, fontSize = 11.5.sp)
                 )
                 Spacer(modifier = GlanceModifier.width(6.dp))
                 Box(
                     modifier = GlanceModifier
                         .size(26.dp)
                         .cornerRadius(13.dp)
-                        .background(resolveColor(ColorToken.PRIMARY, themeMode)),
+                        .background(accent),
                     contentAlignment = Alignment.Center
                 ) {
                     Image(
                         provider = ImageProvider(WidgetIconRegistry.resolve("send")),
                         contentDescription = node.submitLabel,
-                        colorFilter = ColorFilter.tint(resolveColor(ColorToken.ON_PRIMARY, themeMode)),
+                        colorFilter = ColorFilter.tint(ColorProvider(Color.White)),
                         modifier = GlanceModifier.size(13.dp)
                     )
                 }
@@ -475,8 +584,8 @@ private fun RenderGlanceNode(
             Box(
                 modifier = modifier
                     .fillMaxWidth()
-                    .height(1.dp)
-                    .background(resolveColor(node.color, themeMode))
+                    .height(node.thicknessDp.coerceAtLeast(1).dp)
+                    .background(resolveHexOrToken(node.colorHex, node.color, themeMode))
             ) {}
         }
     }
@@ -518,12 +627,15 @@ private fun hasWeight(node: WidgetNode): Boolean = when (node) {
 @Composable
 private fun GlanceModifier.applyBoxStyling(
     background: ColorToken,
+    bgHex: String?,
     cornerRadiusDp: Int,
     paddingDp: Int,
     themeMode: WidgetThemeMode
 ): GlanceModifier {
     var m = this
-    if (background != ColorToken.TRANSPARENT) {
+    if (!bgHex.isNullOrBlank()) {
+        m = m.background(ColorProvider(WidgetGraphics.parseHexColor(bgHex, Color.White)))
+    } else if (background != ColorToken.TRANSPARENT) {
         m = m.background(resolveColor(background, themeMode))
     }
     if (cornerRadiusDp > 0) {
@@ -533,6 +645,15 @@ private fun GlanceModifier.applyBoxStyling(
         m = m.padding(paddingDp.dp)
     }
     return m
+}
+
+@Composable
+private fun resolveHexOrToken(hex: String?, token: ColorToken, themeMode: WidgetThemeMode): ColorProvider {
+    if (!hex.isNullOrBlank()) {
+        val parsed = WidgetGraphics.parseHexArgb(hex)
+        if (parsed != null) return ColorProvider(Color(parsed))
+    }
+    return resolveColor(token, themeMode)
 }
 
 @Composable

@@ -22,7 +22,7 @@ const ktSource = fs.readFileSync(templatesPath, "utf8");
 
 // Extract (id, scriptJs) pairs directly from WidgetTemplates.kt so V8 tests the exact Kotlin source
 const widgetBlocks = [...ktSource.matchAll(/id\s*=\s*"([^"]+)"[\s\S]*?scriptJs\s*=\s*"""([\s\S]*?)"""\.trimIndent\(\)/g)];
-assert.equal(widgetBlocks.length, 6, `Expected 6 widget templates, found ${widgetBlocks.length}`);
+assert.equal(widgetBlocks.length, 8, `Expected 8 widget templates, found ${widgetBlocks.length}`);
 
 const MOCK_CONNECTORS = {
   google_calendar: {

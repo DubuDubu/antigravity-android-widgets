@@ -184,6 +184,8 @@ class WidgetGenerator(
         val submitLabel = if (isKorean) "추가" else "Add"
         val streakSuffix = if (isKorean) "일 연속" else "d streak"
         val resetLabel = if (isKorean) "초기화" else "Reset"
+        val doneTag = if (isKorean) "완료" else "Done"
+        val leftTag = if (isKorean) "남음" else "To do"
 
         return WidgetBundle(
             manifest = WidgetManifest(
@@ -199,7 +201,7 @@ class WidgetGenerator(
                     SettingDefinition("title", if (isKorean) "위젯 제목" else "Title", SettingType.TEXT, title),
                     SettingDefinition("baseStreak", if (isKorean) "현재 연속일" else "Current Streak", SettingType.NUMBER, "6")
                 ),
-                themeMode = WidgetThemeMode.DYNAMIC
+                themeMode = WidgetThemeMode.DARK
             ),
             scriptJs = """
                 var DEFAULT_HABITS = [$defaultHabitsJson];
@@ -245,138 +247,134 @@ class WidgetGenerator(
                   var habits = getHabits(ctx);
                   var done = ctx.state.get("done", {});
                   var completed = 0;
-                  for (var i = 0; i < habits.length; i++) {
-                    if (done[habits[i]]) completed++;
-                  }
+                  for (var i = 0; i < habits.length; i++) if (done[habits[i]]) completed++;
                   var total = habits.length || 1;
-                  var progress = completed / total;
                   var allDone = completed >= total;
                   var streak = allDone ? (baseStreak + 1) : baseStreak;
-
-                  var header = {
-                    type: "row",
-                    fillMaxWidth: true,
-                    spacingDp: 6,
-                    children: [
-                      { type: "icon", name: "check", tint: allDone ? "SUCCESS" : "PRIMARY", sizeDp: 16 },
-                      { type: "text", text: title, style: "HEADLINE", bold: true, weight: 1, maxLines: 1 },
-                      {
-                        type: "badge",
-                        text: streak + "$streakSuffix",
-                        background: allDone ? "SUCCESS" : "PRIMARY_CONTAINER",
-                        textColor: allDone ? "ON_PRIMARY" : "ON_PRIMARY_CONTAINER"
-                      }
-                    ]
-                  };
 
                   if (ctx.size === "SMALL") {
                     return {
                       type: "column",
                       paddingDp: 14,
-                      spacingDp: 8,
-                      background: "SURFACE",
-                      cornerRadiusDp: 24,
+                      spacingDp: 6,
+                      bgHex: "#0F4C3A",
+                      cornerRadiusDp: 26,
+                      horizontalAlign: "CENTER",
                       fillMaxSize: true,
                       children: [
-                        header,
-                        { type: "text", text: completed + " / " + total, style: "DISPLAY", bold: true },
-                        { type: "progress", progress: progress, color: allDone ? "SUCCESS" : "PRIMARY", trackColor: "SURFACE_VARIANT" },
-                        { type: "spacer", weight: 1 },
+                        {
+                          type: "row", fillMaxWidth: true, spacingDp: 6,
+                          children: [
+                            { type: "text", text: title, style: "CAPTION", bold: true, colorHex: "#A7F3D0", weight: 1, maxLines: 1 },
+                            { type: "badge", text: streak + "$streakSuffix", bgHex: "#1E6B52", textHex: "#ECFDF5" }
+                          ]
+                        },
+                        {
+                          type: "ring_gauge",
+                          progress: completed / total,
+                          centerText: completed + "/" + total,
+                          subText: allDone ? "$doneTag!" : (total - completed) + " $leftTag",
+                          sizeDp: 70,
+                          strokeDp: 6,
+                          colorHex: "#6EE7B7",
+                          trackHex: "#1F624D",
+                          textHex: "#FFFFFF"
+                        },
                         {
                           type: "button",
                           label: allDone ? "$resetLabel" : "+1 Check",
                           actionId: allDone ? "reset_today" : "complete_next",
-                          style: allDone ? "SECONDARY" : "PRIMARY",
-                          minHeightDp: 34
+                          bgHex: "#ECFDF5",
+                          fgHex: "#064E3B",
+                          minHeightDp: 32,
+                          pill: true
                         }
                       ]
                     };
                   }
 
-                  var weekCells = [];
-                  for (var d = 0; d < DAY_LABELS.length; d++) {
-                    var isPast = d < 5;
-                    var isToday = d === 5;
-                    var filled = isPast || (isToday && allDone);
-                    weekCells.push({
-                      type: "column",
-                      paddingDp: 4,
-                      background: filled ? "PRIMARY" : (isToday ? "PRIMARY_CONTAINER" : "SURFACE_VARIANT"),
-                      cornerRadiusDp: 8,
-                      horizontalAlign: "CENTER",
-                      weight: 1,
-                      children: [
-                        {
-                          type: "text",
-                          text: DAY_LABELS[d],
-                          style: "CAPTION",
-                          bold: isToday || filled,
-                          color: filled ? "ON_PRIMARY" : (isToday ? "ON_PRIMARY_CONTAINER" : "ON_SURFACE_MUTED"),
-                          maxLines: 1
-                        }
-                      ]
-                    });
-                  }
+                  var todayDot = allDone ? "TARGET" : "TODAY";
+                  var matrixRows = [
+                    { label: "W1", dots: ["DONE", "DONE", "PAST", "DONE", "DONE", "DONE", "PAST"] },
+                    { label: "W2", dots: ["DONE", "DONE", "DONE", "DONE", "PAST", "DONE", "DONE"] },
+                    { label: "W3", dots: ["DONE", "DONE", "DONE", "DONE", "DONE", todayDot, "EMPTY"] }
+                  ];
 
                   var habitNodes = [];
                   for (var h = 0; h < habits.length; h++) {
                     var label = habits[h];
+                    var isDone = Boolean(done[label]);
                     habitNodes.push({
                       type: "checkbox",
                       label: label,
-                      checked: Boolean(done[label]),
+                      checked: isDone,
                       actionId: "toggle_habit",
-                      payload: label
+                      payload: label,
+                      trailingText: isDone ? "$doneTag" : "$leftTag",
+                      textHex: "#ECFDF5",
+                      accentHex: "#6EE7B7"
                     });
                   }
 
                   var children = [
-                    header,
                     {
-                      type: "row",
-                      fillMaxWidth: true,
-                      spacingDp: 8,
+                      type: "row", fillMaxWidth: true, spacingDp: 6,
                       children: [
-                        { type: "progress", progress: progress, color: allDone ? "SUCCESS" : "PRIMARY", trackColor: "SURFACE_VARIANT" }
+                        {
+                          type: "column", spacingDp: 1, weight: 1,
+                          children: [
+                            { type: "text", text: title, style: "CAPTION", bold: true, colorHex: "#A7F3D0" },
+                            { type: "text", text: streak + "$streakSuffix", style: "TITLE", bold: true, colorHex: "#FFFFFF" }
+                          ]
+                        },
+                        { type: "badge", text: completed + " / " + total, bgHex: allDone ? "#6EE7B7" : "#1C634C", textHex: allDone ? "#064E3B" : "#ECFDF5" }
                       ]
                     }
                   ];
 
                   if (ctx.size === "LARGE") {
                     children.push({
-                      type: "row",
-                      fillMaxWidth: true,
-                      spacingDp: 4,
-                      children: weekCells
+                      type: "dot_matrix",
+                      columnHeaders: DAY_LABELS,
+                      rows: matrixRows,
+                      pastHex: "#1E5E4A",
+                      doneHex: "#6EE7B7",
+                      todayHex: "#FFFFFF",
+                      targetHex: "#FDE68A",
+                      emptyHex: "#0B3A2C",
+                      labelHex: "#A7F3D0"
                     });
                   }
 
-                  children.push({ type: "scroll_list", items: habitNodes, spacingDp: 4, weight: 1 });
+                  children.push({ type: "scroll_list", items: habitNodes, spacingDp: 2, weight: 1 });
 
                   if (ctx.size === "LARGE") {
                     children.push({
-                      type: "row",
-                      fillMaxWidth: true,
-                      spacingDp: 6,
+                      type: "row", fillMaxWidth: true, spacingDp: 6,
                       children: [
                         {
-                          type: "column",
-                          weight: 1,
-                          children: [
-                            { type: "text_input_trigger", placeholder: "$placeholder", actionId: "add_habit", submitLabel: "$submitLabel" }
-                          ]
+                          type: "column", weight: 1,
+                          children: [{
+                            type: "text_input_trigger",
+                            placeholder: "$placeholder",
+                            actionId: "add_habit",
+                            submitLabel: "$submitLabel",
+                            bgHex: "#185D47",
+                            textHex: "#D1FAE5",
+                            accentHex: "#6EE7B7"
+                          }]
                         },
-                        { type: "button", label: "$resetLabel", actionId: "reset_today", style: "GHOST", minHeightDp: 36 }
+                        { type: "button", label: "$resetLabel", actionId: "reset_today", bgHex: "#185D47", fgHex: "#D1FAE5", minHeightDp: 36, pill: true }
                       ]
                     });
                   }
 
                   return {
                     type: "column",
-                    paddingDp: 14,
-                    spacingDp: 8,
-                    background: "SURFACE",
-                    cornerRadiusDp: 24,
+                    paddingDp: 15,
+                    spacingDp: 7,
+                    bgHex: "#0F4C3A",
+                    cornerRadiusDp: 26,
                     fillMaxSize: true,
                     children: children
                   };

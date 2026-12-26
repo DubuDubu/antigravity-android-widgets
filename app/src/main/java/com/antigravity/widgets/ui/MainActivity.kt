@@ -90,6 +90,12 @@ private enum class WallpaperPreset(
     val colors: List<Color>,
     val isLightText: Boolean
 ) {
+    STUDIO(
+        "Studio",
+        Color(0xFFE7E4DC),
+        listOf(Color(0xFFF4F2EC), Color(0xFFECE9E0), Color(0xFFE6E2D8)),
+        false
+    ),
     AURORA(
         "Aurora",
         Color(0xFF3B82F6),
@@ -107,12 +113,6 @@ private enum class WallpaperPreset(
         Color(0xFFF97316),
         listOf(Color(0xFF2B142C), Color(0xFF6B2643), Color(0xFFB45339)),
         true
-    ),
-    FROST(
-        "Frost",
-        Color(0xFFCBD5E1),
-        listOf(Color(0xFFE6EEF8), Color(0xFFD8E4F5), Color(0xFFEAEAF5)),
-        false
     )
 }
 
@@ -144,9 +144,9 @@ fun WidgetStudioScreen(app: AntigravityWidgetsApplication) {
     )
 
     var selectedWidgetId by remember { mutableStateOf<String?>(null) }
-    var selectedSize by remember { mutableStateOf(WidgetSize.MEDIUM) }
+    var selectedSize by remember { mutableStateOf(WidgetSize.LARGE) }
     var selectedTheme by remember { mutableStateOf(WidgetThemeMode.DYNAMIC) }
-    var selectedWallpaper by remember { mutableStateOf(WallpaperPreset.AURORA) }
+    var selectedWallpaper by remember { mutableStateOf(WallpaperPreset.STUDIO) }
     var composerMode by remember { mutableStateOf(ComposerMode.CREATE) }
     var promptText by remember { mutableStateOf("") }
     var hasGeminiKey by remember { mutableStateOf(false) }
