@@ -1,2 +1,13 @@
--keepattributes *Annotation*
+-keepattributes *Annotation*, Signature, InnerClasses, EnclosingMethod
 -keep class com.antigravity.widgets.model.** { *; }
+-keep class com.antigravity.widgets.runtime.BridgeEffectRequest { *; }
+-keep class com.antigravity.widgets.runtime.SandboxRawOutput { *; }
+-keep class * implements androidx.glance.appwidget.action.ActionCallback { public <init>(); }
+-keep class com.antigravity.widgets.work.WidgetRefreshWorker { public <init>(...); }
+-keep class com.antigravity.widgets.glance.DynamicWidgetReceiver { *; }
+-keep class com.antigravity.widgets.glance.DynamicGlanceAppWidget { *; }
+-keepclassmembers class kotlinx.serialization.json.** { *** Companion; }
+-keepclasseswithmembers class kotlinx.serialization.json.** { kotlinx.serialization.KSerializer serializer(...); }
+-keep,includedescriptorclasses class com.antigravity.widgets.**$$serializer { *; }
+-keepclassmembers class com.antigravity.widgets.** { *** Companion; }
+-keepclasseswithmembers class com.antigravity.widgets.** { kotlinx.serialization.KSerializer serializer(...); }
