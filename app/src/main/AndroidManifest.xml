@@ -67,5 +67,10 @@
                 android:name="android.appwidget.provider"
                 android:resource="@xml/appwidget_dynamic_info" />
         </receiver>
+
+        <!-- BAL-safe pin confirmation receiver for 1-tap Add to Home Screen -->
+        <receiver
+            android:name=".ui.WidgetPinCallbackReceiver"
+            android:exported="false" />
     </application>
 </manifest>

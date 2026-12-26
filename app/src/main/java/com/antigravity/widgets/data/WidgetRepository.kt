@@ -53,7 +53,14 @@ class WidgetRepository(
         val LAST_APP_OPEN_MS = longPreferencesKey("last_app_open_ms")
         val GEMINI_API_KEY = stringPreferencesKey("gemini_api_key")
         val TEMPLATE_CATALOG_VERSION = longPreferencesKey("template_catalog_version")
+        val PENDING_PIN_WIDGET_ID = stringPreferencesKey("pending_pin_widget_id")
     }
+
+    data class WidgetRenderSnapshot(
+        val widgetId: String,
+        val themeMode: com.antigravity.widgets.model.WidgetThemeMode,
+        val astBySize: Map<com.antigravity.widgets.model.WidgetSize, WidgetNode>
+    )
 
     companion object {
         private const val CURRENT_CATALOG_VERSION = 2L
@@ -65,6 +72,47 @@ class WidgetRepository(
 
     val quotaFlow: Flow<DailyQuotaSnapshot> = dataStore.data.map { prefs ->
         parseQuota(prefs[Keys.QUOTA])
+    }
+
+    /**
+     * Reactive stream consumed inside `DynamicGlanceAppWidget.provideContent` via `collectAsState()`.
+     * Ensures every button tap, checkbox toggle, text input submission, setting update, or pin
+     * binding immediately recomposes the live Android Home Screen widget with zero stale closures.
+     */
+    fun observeWidgetSnapshot(appWidgetId: Int): Flow<WidgetRenderSnapshot?> = dataStore.data.map { prefs ->
+        val bundles = decodeMap<WidgetBundle>(prefs[Keys.BUNDLES])
+        val bindings = decodeMap<String>(prefs[Keys.BINDINGS])
+        val pendingPin = prefs[Keys.PENDING_PIN_WIDGET_ID]
+        val widgetId = bindings[appWidgetId.toString()]
+            ?: pendingPin?.takeIf { it in bundles }
+            ?: bundles.values.sortedByDescending { it.manifest.updatedAtEpochMs }.firstOrNull()?.manifest?.id
+            ?: return@map null
+        val bundle = bundles[widgetId] ?: return@map null
+        val cached = decodeMap<WidgetNode>(prefs[Keys.CACHED_ASTS])
+        val bySize = buildMap {
+            for (sz in com.antigravity.widgets.model.WidgetSize.entries) {
+                val node = cached["$widgetId:${sz.name}"] ?: cached[widgetId]
+                if (node != null) put(sz, node)
+            }
+        }
+        WidgetRenderSnapshot(
+            widgetId = widgetId,
+            themeMode = bundle.manifest.themeMode,
+            astBySize = bySize
+        )
+    }
+
+    suspend fun savePendingPinWidgetId(widgetId: String) {
+        dataStore.edit { prefs -> prefs[Keys.PENDING_PIN_WIDGET_ID] = widgetId }
+    }
+
+    suspend fun consumePendingPinWidgetId(): String? {
+        var result: String? = null
+        dataStore.edit { prefs ->
+            result = prefs[Keys.PENDING_PIN_WIDGET_ID]
+            prefs.remove(Keys.PENDING_PIN_WIDGET_ID)
+        }
+        return result
     }
 
     suspend fun seedDefaultsIfEmpty() {
@@ -86,7 +134,6 @@ class WidgetRepository(
                 editPrefs[Keys.BUNDLES] = json.encodeToString(existingMap)
                 editPrefs[Keys.TEMPLATE_CATALOG_VERSION] = CURRENT_CATALOG_VERSION
                 editPrefs[Keys.LAST_APP_OPEN_MS] = now
-                // Clear stale cached ASTs from v1 so Home Screen widgets pick up new v2 designs immediately
                 editPrefs.remove(Keys.CACHED_ASTS)
             }
         }
@@ -206,6 +253,9 @@ class WidgetRepository(
             val current = decodeMap<String>(prefs[Keys.BINDINGS]).toMutableMap()
             current[appWidgetId.toString()] = widgetId
             prefs[Keys.BINDINGS] = json.encodeToString(current)
+            if (prefs[Keys.PENDING_PIN_WIDGET_ID] == widgetId) {
+                prefs.remove(Keys.PENDING_PIN_WIDGET_ID)
+            }
         }
     }
 
@@ -227,18 +277,40 @@ class WidgetRepository(
         }
     }
 
-    suspend fun getCachedAst(widgetId: String): WidgetNode? {
-        return decodeMap<WidgetNode>(dataStore.data.first()[Keys.CACHED_ASTS])[widgetId]
+    suspend fun saveCachedAsts(
+        widgetId: String,
+        nodesBySize: Map<com.antigravity.widgets.model.WidgetSize, WidgetNode>
+    ) {
+        dataStore.edit { prefs ->
+            val current = decodeMap<WidgetNode>(prefs[Keys.CACHED_ASTS]).toMutableMap()
+            nodesBySize.forEach { (sz, node) ->
+                current["$widgetId:${sz.name}"] = node
+            }
+            val fallback = nodesBySize[com.antigravity.widgets.model.WidgetSize.LARGE]
+                ?: nodesBySize[com.antigravity.widgets.model.WidgetSize.MEDIUM]
+                ?: nodesBySize.values.firstOrNull()
+            if (fallback != null) {
+                current[widgetId] = fallback
+            }
+            prefs[Keys.CACHED_ASTS] = json.encodeToString(current)
+        }
+    }
+
+    suspend fun getCachedAst(
+        widgetId: String,
+        size: com.antigravity.widgets.model.WidgetSize? = null
+    ): WidgetNode? {
+        val map = decodeMap<WidgetNode>(dataStore.data.first()[Keys.CACHED_ASTS])
+        if (size != null) {
+            map["$widgetId:${size.name}"]?.let { return it }
+        }
+        return map[widgetId]
     }
 
     suspend fun getDailyQuota(): DailyQuotaSnapshot {
         return parseQuota(dataStore.data.first()[Keys.QUOTA])
     }
 
-    /**
-     * Atomically consumes 1 AI call from the device's 30/day quota.
-     * Returns false when the daily quota is exhausted.
-     */
     suspend fun consumeAiQuota(): Boolean {
         var allowed = false
         dataStore.edit { prefs ->

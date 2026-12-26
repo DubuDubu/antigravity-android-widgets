@@ -2,6 +2,8 @@ package com.antigravity.widgets.glance
 
 import android.content.Context
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
@@ -15,12 +17,12 @@ import androidx.glance.ImageProvider
 import androidx.glance.LocalSize
 import androidx.glance.action.actionParametersOf
 import androidx.glance.action.clickable
-import androidx.glance.appwidget.CheckBox
 import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.GlanceAppWidgetManager
 import androidx.glance.appwidget.LinearProgressIndicator
 import androidx.glance.appwidget.SizeMode
 import androidx.glance.appwidget.action.actionRunCallback
+import androidx.glance.appwidget.action.actionStartActivity
 import androidx.glance.appwidget.cornerRadius
 import androidx.glance.appwidget.lazy.LazyColumn
 import androidx.glance.appwidget.lazy.items
@@ -48,6 +50,7 @@ import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
 import androidx.glance.unit.ColorProvider
 import com.antigravity.widgets.AntigravityWidgetsApplication
+import com.antigravity.widgets.data.WidgetRepository
 import com.antigravity.widgets.model.ButtonStyle
 import com.antigravity.widgets.model.ColorToken
 import com.antigravity.widgets.model.FontFamilyToken
@@ -59,11 +62,20 @@ import com.antigravity.widgets.model.WidgetSize
 import com.antigravity.widgets.model.WidgetThemeMode
 import com.antigravity.widgets.runtime.WidgetExecutionCoordinator
 import com.antigravity.widgets.security.WidgetPolicyEngine
+import kotlinx.coroutines.flow.first
 
 /**
- * Dynamic Jetpack Glance AppWidget capable of rendering bespoke editorial [WidgetNode] ASTs
- * onto the Android Home Screen, including Hex palettes, Serif typography, and high-DPI Bitmap
- * RingGauge, DotMatrix, and PieChart graphics.
+ * Reactive Jetpack Glance AppWidget.
+ *
+ * Key fixes for real Android Home Screen reliability:
+ * 1. Observes [WidgetRepository.observeWidgetSnapshot] inside `provideContent` via `collectAsState()`
+ *    so EVERY button tap, checkbox toggle, text input submission, or setting update recomposes live.
+ * 2. Tracks actual Home Screen `LocalSize.current` -> [WidgetSize] and passes it to action callbacks
+ *    so clicking never shrinks/distorts Small or Large widgets.
+ * 3. Uses `actionStartActivity(intent)` directly for `TextInputTrigger` and `openUrl` buttons so
+ *    Android 12–15 Background Activity Launch (BAL) restrictions NEVER block widget taps.
+ * 4. Renders bespoke editorial checkboxes as full-row clickable containers with custom circular/square
+ *    indicators so taps register reliably anywhere on the row inside `LazyColumn`.
  */
 class DynamicGlanceAppWidget : GlanceAppWidget() {
 
@@ -83,43 +95,60 @@ class DynamicGlanceAppWidget : GlanceAppWidget() {
             GlanceAppWidgetManager(context).getAppWidgetId(id)
         }.getOrDefault(-1)
 
-        var resolvedWidgetId = "launch-countdown"
-        var resolvedTheme = WidgetThemeMode.DYNAMIC
-        var rootNode: WidgetNode = WidgetExecutionCoordinator.buildFixWithAntigravityCard(
-            widgetId = resolvedWidgetId,
-            title = "Antigravity Widget",
-            reason = "Tap to configure a widget in Antigravity."
-        )
-
+        var initialSnapshot: WidgetRepository.WidgetRenderSnapshot? = null
         if (app != null) {
             val repo = app.repository
             repo.seedDefaultsIfEmpty()
-            val boundId = repo.getBoundWidgetId(appWidgetId) ?: repo.getAllBundles().firstOrNull()?.manifest?.id
-            if (boundId != null) {
-                resolvedWidgetId = boundId
-                val bundle = repo.getBundle(boundId)
-                if (bundle != null) {
-                    resolvedTheme = bundle.manifest.themeMode
-                    val cached = repo.getCachedAst(boundId)
-                    rootNode = cached ?: app.coordinator.execute(
-                        bundle = bundle,
-                        size = WidgetSize.LARGE,
-                        state = repo.getWidgetState(boundId),
-                        settings = repo.getWidgetSettings(boundId),
-                        approval = repo.getApproval(boundId),
-                        lastAppOpenEpochMs = repo.getLastAppOpenMs()
-                    ).also { res ->
-                        repo.saveCachedAst(boundId, res.root)
-                    }.root
+
+            // Bind newly pinned widget automatically if launcher skipped successCallback
+            if (appWidgetId != -1 && repo.getBoundWidgetId(appWidgetId) == null) {
+                val pending = repo.consumePendingPinWidgetId()
+                if (pending != null && repo.getBundle(pending) != null) {
+                    repo.bindInstance(appWidgetId, pending)
                 }
             }
+
+            val currentSnap = repo.observeWidgetSnapshot(appWidgetId).first()
+            if (currentSnap != null && currentSnap.astBySize.isEmpty()) {
+                WidgetUpdateHelper.renderAndPersistAllSizes(
+                    app = app,
+                    widgetId = currentSnap.widgetId,
+                    primarySize = WidgetSize.LARGE,
+                    updateHomeScreen = false
+                )
+            }
+            initialSnapshot = repo.observeWidgetSnapshot(appWidgetId).first()
         }
 
         provideContent {
+            val liveSnapshot by if (app != null) {
+                app.repository.observeWidgetSnapshot(appWidgetId)
+                    .collectAsState(initial = initialSnapshot)
+            } else {
+                androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(initialSnapshot) }
+            }
+
+            val currentDp = LocalSize.current
+            val sizeBucket = WidgetSize.fromDp(currentDp.width.value, currentDp.height.value)
+
+            val snap = liveSnapshot
+            val widgetId = snap?.widgetId ?: "habit-tracker"
+            val themeMode = snap?.themeMode ?: WidgetThemeMode.DARK
+            val rootNode = snap?.astBySize?.get(sizeBucket)
+                ?: snap?.astBySize?.get(WidgetSize.LARGE)
+                ?: snap?.astBySize?.get(WidgetSize.MEDIUM)
+                ?: snap?.astBySize?.values?.firstOrNull()
+                ?: WidgetExecutionCoordinator.buildFixWithAntigravityCard(
+                    widgetId = widgetId,
+                    title = "Antigravity Widget",
+                    reason = "Tap to open Antigravity and pick a widget."
+                )
+
             DynamicWidgetGlanceRoot(
                 root = rootNode,
-                widgetId = resolvedWidgetId,
-                themeMode = resolvedTheme
+                widgetId = widgetId,
+                themeMode = themeMode,
+                sizeBucket = sizeBucket
             )
         }
     }
@@ -129,16 +158,15 @@ class DynamicGlanceAppWidget : GlanceAppWidget() {
 fun DynamicWidgetGlanceRoot(
     root: WidgetNode,
     widgetId: String,
-    themeMode: WidgetThemeMode = WidgetThemeMode.DYNAMIC
+    themeMode: WidgetThemeMode = WidgetThemeMode.DYNAMIC,
+    sizeBucket: WidgetSize = WidgetSize.fromDp(LocalSize.current.width.value, LocalSize.current.height.value)
 ) {
-    @Suppress("UNUSED_VARIABLE")
-    val currentSize = LocalSize.current
-
     GlanceTheme {
         RenderGlanceNode(
             node = root,
             widgetId = widgetId,
-            themeMode = themeMode
+            themeMode = themeMode,
+            sizeBucket = sizeBucket
         )
     }
 }
@@ -148,6 +176,7 @@ private fun RenderGlanceNode(
     node: WidgetNode,
     widgetId: String,
     themeMode: WidgetThemeMode,
+    sizeBucket: WidgetSize,
     modifier: GlanceModifier = GlanceModifier
 ) {
     when (node) {
@@ -172,7 +201,7 @@ private fun RenderGlanceNode(
                     if (idx > 0 && node.spacingDp > 0) {
                         Spacer(modifier = GlanceModifier.height(node.spacingDp.dp))
                     }
-                    RenderGlanceNodeInColumn(child, widgetId, themeMode)
+                    RenderGlanceNodeInColumn(child, widgetId, themeMode, sizeBucket)
                 }
             }
         }
@@ -195,7 +224,7 @@ private fun RenderGlanceNode(
                     if (idx > 0 && node.spacingDp > 0) {
                         Spacer(modifier = GlanceModifier.width(node.spacingDp.dp))
                     }
-                    RenderGlanceNodeInRow(child, widgetId, themeMode)
+                    RenderGlanceNodeInRow(child, widgetId, themeMode, sizeBucket)
                 }
             }
         }
@@ -212,7 +241,7 @@ private fun RenderGlanceNode(
 
             Box(modifier = m) {
                 node.children.forEach { child ->
-                    RenderGlanceNode(child, widgetId, themeMode)
+                    RenderGlanceNode(child, widgetId, themeMode, sizeBucket)
                 }
             }
         }
@@ -235,7 +264,7 @@ private fun RenderGlanceNode(
                 LazyColumn(modifier = modifier.fillMaxWidth()) {
                     items(node.items) { item ->
                         Column(modifier = GlanceModifier.fillMaxWidth().padding(bottom = node.spacingDp.coerceAtLeast(4).dp)) {
-                            RenderGlanceNode(item, widgetId, themeMode)
+                            RenderGlanceNode(item, widgetId, themeMode, sizeBucket)
                         }
                     }
                 }
@@ -396,20 +425,6 @@ private fun RenderGlanceNode(
 
         is WidgetNode.Button -> {
             val enforcedHeight = node.minHeightDp.coerceAtLeast(WidgetPolicyEngine.MIN_TOUCH_TARGET_DP)
-            val params = if (node.openUrl != null) {
-                actionParametersOf(
-                    WidgetActionKeys.WIDGET_ID to widgetId,
-                    WidgetActionKeys.ACTION_ID to node.actionId,
-                    WidgetActionKeys.PAYLOAD to node.payload,
-                    WidgetActionKeys.OPEN_URL to node.openUrl
-                )
-            } else {
-                actionParametersOf(
-                    WidgetActionKeys.WIDGET_ID to widgetId,
-                    WidgetActionKeys.ACTION_ID to node.actionId,
-                    WidgetActionKeys.PAYLOAD to node.payload
-                )
-            }
             val bgToken = when (node.style) {
                 ButtonStyle.PRIMARY -> ColorToken.PRIMARY
                 ButtonStyle.SECONDARY -> ColorToken.SECONDARY_CONTAINER
@@ -424,12 +439,27 @@ private fun RenderGlanceNode(
             }
             val bg = resolveHexOrToken(node.bgHex, bgToken, themeMode)
             val fg = resolveHexOrToken(node.fgHex, fgToken, themeMode)
+
+            // BAL-safe direct Activity launch for URL/deep-link buttons (Join, Allow, Fix, Update)
+            val directUrlIntent = node.openUrl?.let { WidgetIntentFactory.buildSafeUrlIntent(it) }
+            val clickAction = if (directUrlIntent != null) {
+                actionStartActivity(directUrlIntent)
+            } else {
+                val params = actionParametersOf(
+                    WidgetActionKeys.WIDGET_ID to widgetId,
+                    WidgetActionKeys.ACTION_ID to node.actionId,
+                    WidgetActionKeys.PAYLOAD to node.payload,
+                    WidgetActionKeys.WIDGET_SIZE to sizeBucket.name
+                )
+                actionRunCallback<ExecuteWidgetActionCallback>(params)
+            }
+
             Box(
                 modifier = modifier
                     .height(enforcedHeight.dp)
                     .cornerRadius(if (node.pill) 999.dp else 12.dp)
                     .background(bg)
-                    .clickable(actionRunCallback<ExecuteWidgetActionCallback>(params))
+                    .clickable(clickAction)
                     .padding(horizontal = 12.dp)
                     .semantics { contentDescription = node.label },
                 contentAlignment = Alignment.Center
@@ -454,28 +484,70 @@ private fun RenderGlanceNode(
         }
 
         is WidgetNode.Checkbox -> {
+            // Full-row clickable editorial checkbox (avoids Android Glance CompoundButton quirks inside LazyColumn)
             val params = actionParametersOf(
                 WidgetActionKeys.WIDGET_ID to widgetId,
                 WidgetActionKeys.ACTION_ID to node.actionId,
-                WidgetActionKeys.PAYLOAD to node.payload
+                WidgetActionKeys.PAYLOAD to node.payload,
+                WidgetActionKeys.WIDGET_SIZE to sizeBucket.name
             )
-            val textColor = resolveHexOrToken(
+            val rawTextColor = WidgetGraphics.parseHexColor(
                 node.textHex,
-                if (node.checked) ColorToken.ON_SURFACE_MUTED else ColorToken.ON_SURFACE,
-                themeMode
+                Color(0xFF18181B)
             )
+            val textColor = if (!node.textHex.isNullOrBlank()) {
+                ColorProvider(if (node.checked) rawTextColor.copy(alpha = 0.55f) else rawTextColor)
+            } else {
+                resolveColor(if (node.checked) ColorToken.ON_SURFACE_MUTED else ColorToken.ON_SURFACE, themeMode)
+            }
+            val accentColor = resolveHexOrToken(node.accentHex, ColorToken.PRIMARY, themeMode)
+            val uncheckedBg = if (!node.textHex.isNullOrBlank()) {
+                ColorProvider(rawTextColor.copy(alpha = 0.22f))
+            } else {
+                resolveColor(ColorToken.SURFACE_VARIANT, themeMode)
+            }
+            val indicatorRadius = if (node.square) 4.dp else 9.dp
+            val stateDesc = if (node.checked) "checked" else "unchecked"
+
             Row(
-                modifier = modifier.fillMaxWidth().height(34.dp),
+                modifier = modifier
+                    .fillMaxWidth()
+                    .height(34.dp)
+                    .cornerRadius(8.dp)
+                    .clickable(actionRunCallback<ExecuteWidgetActionCallback>(params))
+                    .padding(horizontal = 2.dp)
+                    .semantics { contentDescription = "${node.label}, $stateDesc" },
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                CheckBox(
-                    checked = node.checked,
-                    onCheckedChange = actionRunCallback<ExecuteWidgetActionCallback>(params),
+                Box(
+                    modifier = GlanceModifier
+                        .size(18.dp)
+                        .cornerRadius(indicatorRadius)
+                        .background(if (node.checked) accentColor else uncheckedBg),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (node.checked) {
+                        val checkTint = if (node.accentHex.equals("#FFFFFF", ignoreCase = true) ||
+                            node.accentHex.equals("#FDE68A", ignoreCase = true) ||
+                            node.accentHex.equals("#6EE7B7", ignoreCase = true)
+                        ) ColorProvider(Color(0xFF0F172A)) else ColorProvider(Color.White)
+                        Image(
+                            provider = ImageProvider(WidgetIconRegistry.resolve("check")),
+                            contentDescription = null,
+                            colorFilter = ColorFilter.tint(checkTint),
+                            modifier = GlanceModifier.size(12.dp)
+                        )
+                    }
+                }
+                Spacer(modifier = GlanceModifier.width(9.dp))
+                Text(
                     text = node.label,
                     modifier = GlanceModifier.defaultWeight(),
-                    style = TextStyle(color = textColor, fontSize = 12.sp)
+                    maxLines = 1,
+                    style = TextStyle(color = textColor, fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
                 )
                 if (node.trailingText.isNotBlank()) {
+                    Spacer(modifier = GlanceModifier.width(6.dp))
                     Text(
                         text = node.trailingText,
                         maxLines = 1,
@@ -501,7 +573,8 @@ private fun RenderGlanceNode(
                     val params = actionParametersOf(
                         WidgetActionKeys.WIDGET_ID to widgetId,
                         WidgetActionKeys.ACTION_ID to node.actionId,
-                        WidgetActionKeys.PAYLOAD to tab.id
+                        WidgetActionKeys.PAYLOAD to tab.id,
+                        WidgetActionKeys.WIDGET_SIZE to sizeBucket.name
                     )
                     Box(
                         modifier = GlanceModifier
@@ -529,11 +602,13 @@ private fun RenderGlanceNode(
         }
 
         is WidgetNode.TextInputTrigger -> {
-            val params = actionParametersOf(
-                WidgetActionKeys.WIDGET_ID to widgetId,
-                WidgetActionKeys.ACTION_ID to node.actionId,
-                WidgetActionKeys.PLACEHOLDER to node.placeholder,
-                WidgetActionKeys.SUBMIT_LABEL to node.submitLabel
+            // BAL-safe direct Activity launch using PendingIntent.getActivity via actionStartActivity
+            val inputIntent = WidgetIntentFactory.buildTextInputIntent(
+                widgetId = widgetId,
+                actionId = node.actionId,
+                placeholder = node.placeholder,
+                submitLabel = node.submitLabel,
+                size = sizeBucket
             )
             val bg = resolveHexOrToken(node.bgHex, ColorToken.SURFACE_VARIANT, themeMode)
             val fg = resolveHexOrToken(node.textHex, ColorToken.ON_SURFACE_MUTED, themeMode)
@@ -545,7 +620,7 @@ private fun RenderGlanceNode(
                     .background(bg)
                     .cornerRadius(18.dp)
                     .padding(start = 12.dp, end = 5.dp)
-                    .clickable(actionRunCallback<OpenTextInputActionCallback>(params))
+                    .clickable(actionStartActivity(inputIntent))
                     .semantics { contentDescription = node.placeholder },
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -563,10 +638,13 @@ private fun RenderGlanceNode(
                         .background(accent),
                     contentAlignment = Alignment.Center
                 ) {
+                    val iconTint = if (node.accentHex.equals("#6EE7B7", ignoreCase = true) ||
+                        node.accentHex.equals("#FFFFFF", ignoreCase = true)
+                    ) ColorProvider(Color(0xFF064E3B)) else ColorProvider(Color.White)
                     Image(
                         provider = ImageProvider(WidgetIconRegistry.resolve("send")),
                         contentDescription = node.submitLabel,
-                        colorFilter = ColorFilter.tint(ColorProvider(Color.White)),
+                        colorFilter = ColorFilter.tint(iconTint),
                         modifier = GlanceModifier.size(13.dp)
                     )
                 }
@@ -595,22 +673,24 @@ private fun RenderGlanceNode(
 private fun ColumnScope.RenderGlanceNodeInColumn(
     node: WidgetNode,
     widgetId: String,
-    themeMode: WidgetThemeMode
+    themeMode: WidgetThemeMode,
+    sizeBucket: WidgetSize
 ) {
     val weighted = hasWeight(node)
     val mod = if (weighted) GlanceModifier.defaultWeight() else GlanceModifier
-    RenderGlanceNode(node, widgetId, themeMode, mod)
+    RenderGlanceNode(node, widgetId, themeMode, sizeBucket, mod)
 }
 
 @Composable
 private fun RowScope.RenderGlanceNodeInRow(
     node: WidgetNode,
     widgetId: String,
-    themeMode: WidgetThemeMode
+    themeMode: WidgetThemeMode,
+    sizeBucket: WidgetSize
 ) {
     val weighted = hasWeight(node)
     val mod = if (weighted) GlanceModifier.defaultWeight() else GlanceModifier
-    RenderGlanceNode(node, widgetId, themeMode, mod)
+    RenderGlanceNode(node, widgetId, themeMode, sizeBucket, mod)
 }
 
 private fun hasWeight(node: WidgetNode): Boolean = when (node) {

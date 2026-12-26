@@ -178,31 +178,22 @@ fun WidgetStudioScreen(app: AntigravityWidgetsApplication) {
         actionId: String? = null,
         payload: String? = null
     ) {
-        val state = app.repository.getWidgetState(bundle.manifest.id)
         val settings = app.repository.getWidgetSettings(bundle.manifest.id)
         val approval = app.repository.getApproval(bundle.manifest.id)
-        val lastOpen = app.repository.getLastAppOpenMs()
         currentApproval = approval
         currentSettings = settings
 
-        val res = app.coordinator.execute(
-            bundle = bundle,
-            size = size,
-            themeMode = selectedTheme,
-            isDark = selectedTheme == WidgetThemeMode.DARK,
-            state = state,
-            settings = settings,
-            approval = approval,
-            lastAppOpenEpochMs = lastOpen,
+        val res = com.antigravity.widgets.glance.WidgetUpdateHelper.renderAndPersistAllSizes(
+            app = app,
+            widgetId = bundle.manifest.id,
+            primarySize = size,
             actionId = actionId,
-            actionPayload = payload
+            payload = payload,
+            isBackgroundRefresh = false,
+            updateHomeScreen = true
         )
-        if (res.updatedState != null) {
-            runCatching { app.repository.saveWidgetState(bundle.manifest.id, res.updatedState) }
-        }
-        previewNode = res.root
+        previewNode = res?.root
         stateBytes = app.repository.getWidgetStateSizeBytes(bundle.manifest.id)
-        app.repository.saveCachedAst(bundle.manifest.id, res.root)
     }
 
     LaunchedEffect(Unit) {

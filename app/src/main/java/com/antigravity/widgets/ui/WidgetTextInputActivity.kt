@@ -28,10 +28,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import androidx.glance.appwidget.GlanceAppWidgetManager
 import androidx.lifecycle.lifecycleScope
 import com.antigravity.widgets.AntigravityWidgetsApplication
-import com.antigravity.widgets.glance.DynamicGlanceAppWidget
 import com.antigravity.widgets.model.WidgetSize
 import com.antigravity.widgets.security.WidgetPolicyEngine
 import com.antigravity.widgets.ui.theme.AntigravityTheme
@@ -45,6 +43,7 @@ class WidgetTextInputActivity : ComponentActivity() {
         const val EXTRA_PLACEHOLDER = "extra_placeholder"
         const val EXTRA_SUBMIT_LABEL = "extra_submit_label"
         const val EXTRA_APP_WIDGET_ID = "extra_app_widget_id"
+        const val EXTRA_WIDGET_SIZE = "extra_widget_size"
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -59,6 +58,9 @@ class WidgetTextInputActivity : ComponentActivity() {
         val actionId = intent.getStringExtra(EXTRA_ACTION_ID) ?: "ask_orders"
         val placeholder = intent.getStringExtra(EXTRA_PLACEHOLDER) ?: "Send to widget (max 500 chars)"
         val submitLabel = intent.getStringExtra(EXTRA_SUBMIT_LABEL) ?: "Send"
+        val widgetSize = intent.getStringExtra(EXTRA_WIDGET_SIZE)
+            ?.let { runCatching { WidgetSize.valueOf(it) }.getOrNull() }
+            ?: WidgetSize.LARGE
 
         setContent {
             AntigravityTheme {
@@ -123,7 +125,7 @@ class WidgetTextInputActivity : ComponentActivity() {
                                         if (!check.isValid) {
                                             errorMsg = check.errors.first()
                                         } else {
-                                            submitToWidget(widgetId, actionId, inputText.trim())
+                                            submitToWidget(widgetId, actionId, inputText.trim(), widgetSize)
                                         }
                                     },
                                     shape = RoundedCornerShape(12.dp)
@@ -138,37 +140,21 @@ class WidgetTextInputActivity : ComponentActivity() {
         }
     }
 
-    private fun submitToWidget(widgetId: String, actionId: String, text: String) {
+    private fun submitToWidget(widgetId: String, actionId: String, text: String, size: WidgetSize) {
         val app = application as? AntigravityWidgetsApplication ?: run {
             finish()
             return
         }
         lifecycleScope.launch {
-            val repo = app.repository
-            val bundle = repo.getBundle(widgetId)
-            if (bundle != null) {
-                val res = app.coordinator.execute(
-                    bundle = bundle,
-                    size = WidgetSize.LARGE,
-                    state = repo.getWidgetState(widgetId),
-                    settings = repo.getWidgetSettings(widgetId),
-                    approval = repo.getApproval(widgetId),
-                    lastAppOpenEpochMs = repo.getLastAppOpenMs(),
-                    actionId = actionId,
-                    actionPayload = text
-                )
-                if (res.updatedState != null) {
-                    runCatching { repo.saveWidgetState(widgetId, res.updatedState) }
-                }
-                repo.saveCachedAst(widgetId, res.root)
-                val manager = GlanceAppWidgetManager(this@WidgetTextInputActivity)
-                val widget = DynamicGlanceAppWidget()
-                runCatching {
-                    manager.getGlanceIds(DynamicGlanceAppWidget::class.java).forEach {
-                        widget.update(this@WidgetTextInputActivity, it)
-                    }
-                }
-            }
+            com.antigravity.widgets.glance.WidgetUpdateHelper.renderAndPersistAllSizes(
+                app = app,
+                widgetId = widgetId,
+                primarySize = size,
+                actionId = actionId,
+                payload = text,
+                isBackgroundRefresh = false,
+                updateHomeScreen = true
+            )
             finish()
         }
     }

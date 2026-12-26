@@ -6,6 +6,12 @@
 -keep class com.antigravity.widgets.work.WidgetRefreshWorker { public <init>(...); }
 -keep class com.antigravity.widgets.glance.DynamicWidgetReceiver { *; }
 -keep class com.antigravity.widgets.glance.DynamicGlanceAppWidget { *; }
+-keep class com.antigravity.widgets.ui.WidgetPinCallbackReceiver { *; }
+-keep class androidx.javascriptengine.** { *; }
+-keep class org.chromium.android_webview.js_sandbox.** { *; }
+-keep class org.mozilla.javascript.** { *; }
+-dontwarn org.mozilla.javascript.**
+-dontwarn org.mozilla.classfile.**
 -keepclassmembers class kotlinx.serialization.json.** { *** Companion; }
 -keepclasseswithmembers class kotlinx.serialization.json.** { kotlinx.serialization.KSerializer serializer(...); }
 -keep,includedescriptorclasses class com.antigravity.widgets.**$$serializer { *; }

@@ -2,7 +2,6 @@ package com.antigravity.widgets.work
 
 import android.content.Context
 import android.os.PowerManager
-import androidx.glance.appwidget.GlanceAppWidgetManager
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
@@ -11,7 +10,6 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.antigravity.widgets.AntigravityWidgetsApplication
-import com.antigravity.widgets.glance.DynamicGlanceAppWidget
 import com.antigravity.widgets.model.WidgetSize
 import com.antigravity.widgets.security.WidgetPolicyEngine
 import java.util.concurrent.TimeUnit
@@ -39,35 +37,15 @@ class WidgetRefreshWorker(
         val bindings = repo.getAllBindings()
         if (bindings.isEmpty()) return Result.success()
 
-        val lastOpen = repo.getLastAppOpenMs()
-        val now = System.currentTimeMillis()
-        val glanceManager = GlanceAppWidgetManager(applicationContext)
-        val glanceWidget = DynamicGlanceAppWidget()
-
         val uniqueWidgetIds = bindings.values.toSet()
         for (widgetId in uniqueWidgetIds) {
-            val bundle = repo.getBundle(widgetId) ?: continue
-            val res = app.coordinator.execute(
-                bundle = bundle,
-                size = WidgetSize.MEDIUM,
-                state = repo.getWidgetState(widgetId),
-                settings = repo.getWidgetSettings(widgetId),
-                approval = repo.getApproval(widgetId),
-                lastAppOpenEpochMs = lastOpen,
-                nowEpochMs = now,
-                isBackgroundRefresh = true
+            com.antigravity.widgets.glance.WidgetUpdateHelper.renderAndPersistAllSizes(
+                app = app,
+                widgetId = widgetId,
+                primarySize = WidgetSize.LARGE,
+                isBackgroundRefresh = true,
+                updateHomeScreen = true
             )
-            if (res.updatedState != null) {
-                runCatching { repo.saveWidgetState(widgetId, res.updatedState) }
-            }
-            repo.saveCachedAst(widgetId, res.root)
-        }
-
-        val glanceIds = runCatching {
-            glanceManager.getGlanceIds(DynamicGlanceAppWidget::class.java)
-        }.getOrDefault(emptyList())
-        glanceIds.forEach { gid ->
-            runCatching { glanceWidget.update(applicationContext, gid) }
         }
 
         return Result.success()

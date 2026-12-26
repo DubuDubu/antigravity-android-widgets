@@ -35,10 +35,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
-import androidx.glance.appwidget.GlanceAppWidgetManager
 import androidx.lifecycle.lifecycleScope
 import com.antigravity.widgets.AntigravityWidgetsApplication
-import com.antigravity.widgets.glance.DynamicGlanceAppWidget
 import com.antigravity.widgets.glance.WidgetIconRegistry
 import com.antigravity.widgets.model.WidgetSize
 import com.antigravity.widgets.ui.theme.AntigravityTheme
@@ -146,23 +144,12 @@ class WidgetConfigurationActivity : ComponentActivity() {
         lifecycleScope.launch {
             if (appWidgetId != AppWidgetManager.INVALID_APPWIDGET_ID) {
                 app.repository.bindInstance(appWidgetId, widgetId)
-                val bundle = app.repository.getBundle(widgetId)
-                if (bundle != null) {
-                    val res = app.coordinator.execute(
-                        bundle = bundle,
-                        size = WidgetSize.MEDIUM,
-                        state = app.repository.getWidgetState(widgetId),
-                        settings = app.repository.getWidgetSettings(widgetId),
-                        approval = app.repository.getApproval(widgetId),
-                        lastAppOpenEpochMs = app.repository.getLastAppOpenMs()
-                    )
-                    app.repository.saveCachedAst(widgetId, res.root)
-                }
-                val manager = GlanceAppWidgetManager(this@WidgetConfigurationActivity)
-                runCatching {
-                    val glanceId = manager.getGlanceIdBy(appWidgetId)
-                    DynamicGlanceAppWidget().update(this@WidgetConfigurationActivity, glanceId)
-                }
+                com.antigravity.widgets.glance.WidgetUpdateHelper.renderAndPersistAllSizes(
+                    app = app,
+                    widgetId = widgetId,
+                    primarySize = WidgetSize.LARGE,
+                    updateHomeScreen = true
+                )
             }
             val resultValue = Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId)
             setResult(Activity.RESULT_OK, resultValue)

@@ -13,8 +13,8 @@ android {
         applicationId = "com.antigravity.widgets"
         minSdk = 31 // Android 12+ (Material You dynamic color, RemoteCollectionItems, Glance parity)
         targetSdk = 35
-        versionCode = 4
-        versionName = "2.0.0-beta"
+        versionCode = 5
+        versionName = "2.1.0-beta"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -79,8 +79,9 @@ dependencies {
     implementation("androidx.glance:glance-appwidget:1.1.1")
     implementation("androidx.glance:glance-material3:1.1.1")
 
-    // Sandboxed JS Runtime (WebView V8 isolated process)
+    // Sandboxed JS Runtime (WebView V8 isolated process + instant in-process sandboxed Rhino fallback)
     implementation("androidx.javascriptengine:javascriptengine:1.1.1")
+    implementation("org.mozilla:rhino:1.7.15")
 
     // Background Refresh & Persistence
     implementation("androidx.work:work-runtime-ktx:2.10.0")
@@ -103,5 +104,4 @@ dependencies {
     testImplementation("org.robolectric:robolectric:4.14.1")
     testImplementation("androidx.test:core-ktx:1.6.1")
     testImplementation("androidx.work:work-testing:2.10.0")
-    testImplementation("org.mozilla:rhino:1.7.15")
 }

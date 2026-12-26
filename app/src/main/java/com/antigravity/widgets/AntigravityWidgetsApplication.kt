@@ -41,7 +41,10 @@ class AntigravityWidgetsApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         repository = WidgetRepository(this)
-        jsEngine = AndroidJsSandboxEngine(this)
+        jsEngine = com.antigravity.widgets.runtime.ResilientJsSandboxEngine(
+            primary = AndroidJsSandboxEngine(this),
+            fallback = com.antigravity.widgets.runtime.FallbackRhinoJsEngine()
+        )
         hostBridge = WidgetHostBridge(
             aiAskProvider = HeuristicAiAskProvider(),
             connectorProvider = BuiltInConnectorProvider(),
